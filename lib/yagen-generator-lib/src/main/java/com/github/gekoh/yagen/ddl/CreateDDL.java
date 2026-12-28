@@ -141,6 +141,8 @@ public class CreateDDL {
     // column definition is "<name> <type> ..." following the opening bracket or a comma
     private static final Pattern HSQLDB_JSON_COLUMN_TYPE_PATTERN = Pattern.compile("(?i)([(,]\\s*[^\\s,()]+\\s+)jsonb?\\b");
     private static final String CHECK_EXPRESSION = "\\((?:'(?:''|[^'])*'|[^'()])*\\)";
+    // Recognize JSON and Oracle binary floating-point columns so history constraints can be removed.
+    // Mask nested CHECK expressions before matching; use non-capturing groups to preserve group indexes.
     private static final Pattern COL_PATTERN = Pattern.compile("([\\(|\\s]?)(" + REGEX_COLNAME + ")([\\s]((varchar(2)?\\([^\\)]+\\))|(number\\([^\\)]+\\))|(numeric\\([^\\)]+\\))|(timestamp(\\s*\\([0-9]+\\))?( with(out)? time zone)?)|(date)|([cb]lob)|(text)|(char\\([^\\)]+\\))|(int((eger)|[0-9]*))|(smallint)|(bigint)|(bit)|(json(b)?)|(bool(ean)?)|(?:binary_float|binary_double)|(((double)|(float[0-9]?(\\s*\\([0-9]+\\))?))( precision)?)))([\\s]+default[\\s]*([^\\s]*))?(([\\s]+constraint[\\s]+([a-zA-Z]+[0-9a-zA-Z_]*))?([\\s]+not)?[\\s]+null)?" +
             "(([\\s]+constraint[\\s]+([a-zA-Z]+[0-9a-zA-Z_]*))?[\\s]+unique)?" +
             "(?<" + COL_PATTERN_IDX_CHECK + ">([\\s]+constraint[\\s]+(?<" + COL_PATTERN_IDX_CHECK_NAME + ">[a-zA-Z]+[0-9a-zA-Z_]*))?[\\s]+check[\\s]*" + CHECK_EXPRESSION + ")?" +
@@ -148,6 +150,21 @@ public class CreateDDL {
 
     private static final Pattern UNIQUE_PATTERN = Pattern.compile("(,(([\\s]*constraint[\\s]+([a-zA-Z]+[0-9a-zA-Z_]*))?[\\s]*unique[\\s]*\\((" + REGEX_COLNAME + "([\\s]*,[\\s]*" + REGEX_COLNAME + ")*)\\)))");
 
+    /**
+     * Matches column definitions on a masked copy of the SQL so that the column
+     * pattern can handle nested {@code CHECK} expressions. Within each check,
+     * nested parentheses, parentheses in quoted text, and comments are replaced
+     * with spaces; the outer check parentheses are retained. Quoted text and
+     * comments are skipped when locating checks and tracking parentheses.
+     * For example, {@code check ((size > 0))} becomes {@code check ( size > 0 )}.
+     *
+     * <p>Masking preserves offsets into the original SQL, which callers use when
+     * editing constraints. Matched text and groups, however, come from the masked
+     * copy. This scanner is not a complete SQL parser.
+     *
+     * @param sql original SQL to match
+     * @return column matcher over the masked SQL
+     */
     private static Matcher columnMatcher(String sql) {
         char[] masked = sql.toCharArray();
         int depth = 0;
@@ -206,7 +223,6 @@ public class CreateDDL {
                 }
             }
         }
-        // Keep offsets unchanged so constraint edits still use the original SQL.
         return COL_PATTERN.matcher(new String(masked));
     }
     private static final int UNIQUE_PATTERN_IDX_UNIQUE_FULL = 2;
