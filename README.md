@@ -21,7 +21,8 @@ yet another Generator writing enhanced schema DDL script
 Requires Java 17 or later and Jakarta Persistence 3.2.
 Version 7 targets Hibernate 7.4 and Spring Boot 4.2. Integration has been verified with
 Spring Boot 4.2.1, Hibernate 7.4.18 and Jackson 3.1.9 on HSQLDB; other Spring Boot 4
-releases have not been verified.
+releases have not been verified. Spring Boot is optional; the separate Spring Boot module
+only tests integration compatibility.
 
 About
 -
