@@ -24,6 +24,7 @@ import java.time.Duration;
 import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 /**
  * @author Mario Ivankovits
@@ -76,10 +77,16 @@ public class POSTGRESQL_HistoryTest extends HistoryTest {
     }
 
     @Test
-    public void usesPostgresql17() {
-        Number version = (Number) em.createNativeQuery("select cast(current_setting('server_version_num') as integer) / 10000")
+    public void usesConfiguredPostgresqlVersion() {
+        Number version = (Number) em.createNativeQuery("select cast(current_setting('server_version_num') as integer)")
                 .getSingleResult();
-        assertEquals(17, version.intValue());
+        String configuredVersion = System.getProperty("yagen.test.postgres.version");
+        if (configuredVersion == null) {
+            assertTrue("Hibernate 7.4 requires PostgreSQL 14 or later", version.intValue() >= 140000);
+        } else {
+            String[] parts = configuredVersion.split("\\.");
+            assertEquals(Integer.parseInt(parts[0]) * 10000 + Integer.parseInt(parts[1]), version.intValue());
+        }
     }
 
     @Ignore("test does not work with oracle or postgresql")

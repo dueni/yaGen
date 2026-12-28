@@ -41,9 +41,10 @@ no matching test to succeed.
 Notes on the test suite:
 - `HSQLDB_HistoryTest` runs against in-memory HSQLDB — fast, no external services, this is the one
   to run by default while iterating.
-- `POSTGRESQL_HistoryTest` spins up PostgreSQL 17.12 via Zonky `embedded-postgres` on a dynamic
-  port — slower, exercises PostgreSQL-specific DDL paths (e.g. deferred-constraint trigger
-  functions), and should be run when touching PostgreSQL-dialect code.
+- `POSTGRESQL_HistoryTest` spins up PostgreSQL via Zonky `embedded-postgres` on a dynamic port —
+  slower, exercises PostgreSQL-specific DDL paths (e.g. deferred-constraint trigger functions),
+  and should be run when touching PostgreSQL-dialect code. It defaults to 17.12; set Maven property
+  `embedded-postgres-binaries.version` to a published Zonky BOM version to test another release.
 - Both extend the shared `HistoryTest` (same test methods run against both dialects) which extends
   `TestBase`. `POSTGRESQL_HistoryTest` `@Ignore`s `testHistoryCollectionTableLimitation` since that
   behavior is HSQLDB-specific (see the Javadoc on that test).

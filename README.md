@@ -49,6 +49,50 @@ For Spring Boot, set the equivalent property in `application.properties`:
 spring.jpa.properties.hibernate.schema_management_tool=com.github.gekoh.yagen.hibernate.schema.SchemaManagementToolWrapper
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+### PostgreSQL and Zonky tests
+
+Hibernate 7.4 requires PostgreSQL 14 or later. For an existing PostgreSQL server, configure the
+PostgreSQL JDBC driver and connection normally; Zonky is not needed at runtime.
+
+To use Zonky's embedded PostgreSQL in Maven tests, select its binaries with the Zonky BOM. For
+example, this runs PostgreSQL 15.20:
+
+```xml
+<dependencyManagement>
+    <dependencies>
+        <dependency>
+            <groupId>io.zonky.test.postgres</groupId>
+            <artifactId>embedded-postgres-binaries-bom</artifactId>
+            <version>15.20.0</version>
+            <type>pom</type>
+            <scope>import</scope>
+        </dependency>
+    </dependencies>
+</dependencyManagement>
+<dependencies>
+    <dependency>
+        <groupId>io.zonky.test</groupId>
+        <artifactId>embedded-postgres</artifactId>
+        <version>2.2.3</version>
+        <scope>test</scope>
+    </dependency>
+</dependencies>
+```
+
+Choose another published [Zonky binaries BOM version](https://repo.maven.apache.org/maven2/io/zonky/test/postgres/embedded-postgres-binaries-bom/)
+for a different PostgreSQL version; see the [binary releases](https://github.com/zonkyio/embedded-postgres-binaries/releases).
+Binary availability depends on the platform and architecture;
+see [Zonky's additional architectures guidance](https://github.com/zonkyio/embedded-postgres#additional-architectures).
+Ensure another dependency-management entry does not override the binary versions; check with
+`mvn dependency:tree "-Dincludes=io.zonky.test.postgres"`. Test the target version: not every
+PostgreSQL release has been verified with yaGen.
+
+The example-domain tests default to 17.12. Override their BOM version from the repository root:
+
+```sh
+mvn -pl :yagen-example-domain -am test "-Dtest=POSTGRESQL_HistoryTest" "-Dsurefire.failIfNoSpecifiedTests=false" "-Dembedded-postgres-binaries.version=15.20.0"
+```
+
 ## Configuration
 ### Persistence Unit properties
 
@@ -114,7 +158,7 @@ The generated DDL is appended to the output file if it already exists.
   parentheses. Review generated DDL and existing schema migrations before upgrading.
 
 The HSQLDB and PostgreSQL recorded DDL comparison showed only enum-check parentheses differences
-for the example's recorded objects. Behavior tests run against PostgreSQL 17.12; Hibernate 7.4
-requires PostgreSQL 14 or later. Spring Boot 4.2.1 integration was exercised on HSQLDB with
+for the example's recorded objects. Behavior tests have run against PostgreSQL 14.25, 15.20 and
+17.12; Hibernate 7.4 requires PostgreSQL 14 or later. Spring Boot 4.2.1 integration was exercised on HSQLDB with
 Hibernate 7.4.18 and Jackson 3.1.9. Oracle DDL was generated offline but not verified against a
 live Oracle database.

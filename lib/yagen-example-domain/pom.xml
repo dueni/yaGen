@@ -32,6 +32,7 @@
 
     <properties>
         <hst-src.dir>${project.build.directory}/generated-sources/main/java</hst-src.dir>
+        <embedded-postgres-binaries.version>17.12.0</embedded-postgres-binaries.version>
     </properties>
 
     <dependencies>
@@ -116,7 +117,7 @@
             <dependency>
                 <groupId>io.zonky.test.postgres</groupId>
                 <artifactId>embedded-postgres-binaries-bom</artifactId>
-                <version>17.12.0</version>
+                <version>${embedded-postgres-binaries.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
@@ -194,6 +195,7 @@
                     <systemPropertyVariables>
                         <!-- hsqldb >= 2.7.1 only allows java routines of whitelisted classes (used by InitDB.ddl.sql) -->
                         <hsqldb.method_class_names>com.github.gekoh.yagen.util.*</hsqldb.method_class_names>
+                        <yagen.test.postgres.version>${embedded-postgres-binaries.version}</yagen.test.postgres.version>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>
