@@ -93,7 +93,7 @@ public class CoreDDLGenerator {
 
             if (cl.hasOption(PARAM_PERSISTENCE_UNIT_NAME)) {
                 String persistenceUnit = cl.getOptionValue(PARAM_PERSISTENCE_UNIT_NAME);
-                profile = DDLGenerator.createProfile("ddl-gen_" + persistenceUnit, persistenceUnit);
+                profile = DDLGenerator.createProfile(cl.getOptionValue(PARAM_PROFILE_NAME, "ddl-gen_" + persistenceUnit), persistenceUnit);
 
                 profile.setPersistenceUnitName(persistenceUnit);
             }

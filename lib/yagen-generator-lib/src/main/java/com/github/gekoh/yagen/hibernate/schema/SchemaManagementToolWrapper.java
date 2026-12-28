@@ -10,17 +10,19 @@ import org.hibernate.service.spi.ServiceRegistryImplementor;
 import org.hibernate.tool.schema.internal.DefaultSchemaFilterProvider;
 import org.hibernate.tool.schema.internal.HibernateSchemaManagementTool;
 import org.hibernate.tool.schema.internal.SchemaCreatorImpl;
-import org.hibernate.tool.schema.internal.exec.GenerationTarget;
 import org.hibernate.tool.schema.internal.exec.JdbcContext;
 import org.hibernate.tool.schema.spi.ContributableMatcher;
 import org.hibernate.tool.schema.spi.DelayedDropAction;
 import org.hibernate.tool.schema.spi.ExecutionOptions;
 import org.hibernate.tool.schema.spi.ExtractionTool;
+import org.hibernate.tool.schema.spi.GenerationTarget;
+import org.hibernate.tool.schema.spi.GeneratorSynchronizer;
 import org.hibernate.tool.schema.spi.SchemaCreator;
 import org.hibernate.tool.schema.spi.SchemaDropper;
 import org.hibernate.tool.schema.spi.SchemaFilterProvider;
 import org.hibernate.tool.schema.spi.SchemaManagementTool;
 import org.hibernate.tool.schema.spi.SchemaMigrator;
+import org.hibernate.tool.schema.spi.SchemaPopulator;
 import org.hibernate.tool.schema.spi.SchemaTruncator;
 import org.hibernate.tool.schema.spi.SchemaValidator;
 import org.hibernate.tool.schema.spi.SourceDescriptor;
@@ -66,6 +68,20 @@ public class SchemaManagementToolWrapper implements SchemaManagementTool, Servic
     @Override
     public ExtractionTool getExtractionTool() {
         return delegate.getExtractionTool();
+    }
+
+    @Override
+    public SchemaPopulator getSchemaPopulator(Map<String, Object> options) {
+        return delegate.getSchemaPopulator(options);
+    }
+
+    @Override
+    public GeneratorSynchronizer getSequenceSynchronizer(Map<String, Object> options) {
+        GeneratorSynchronizer synchronizer = delegate.getSequenceSynchronizer(options);
+        return (metadata, executionOptions, filter, target) -> {
+            DdlPatchHelper.initDialect(metadata);
+            synchronizer.doSynchronize(metadata, executionOptions, filter, target);
+        };
     }
 
     @Override

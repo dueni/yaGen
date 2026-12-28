@@ -21,7 +21,7 @@ public class ForeignKeyExporterWrapper implements Exporter<ForeignKey> {
 
     @Override
     public String[] getSqlDropStrings(ForeignKey foreignKey, Metadata metadata, SqlStringGenerationContext context) {
-        return DdlPatchHelper.afterConstraintSqlString(false, foreignKey, metadata, delegate.getSqlCreateStrings(foreignKey, metadata, context));
+        return DdlPatchHelper.afterConstraintSqlString(false, foreignKey, metadata, delegate.getSqlDropStrings(foreignKey, metadata, context));
     }
 
 }

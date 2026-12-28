@@ -30,9 +30,9 @@ import org.hibernate.boot.MetadataSources;
 import org.hibernate.boot.model.naming.PhysicalNamingStrategy;
 import org.hibernate.boot.registry.StandardServiceRegistryBuilder;
 import org.hibernate.dialect.Dialect;
-import org.hibernate.jpa.boot.internal.ParsedPersistenceXmlDescriptor;
-import org.hibernate.jpa.boot.internal.PersistenceXmlParser;
 import org.hibernate.jpa.boot.spi.Bootstrap;
+import org.hibernate.jpa.boot.spi.PersistenceUnitDescriptor;
+import org.hibernate.jpa.boot.spi.PersistenceXmlParser;
 import org.hibernate.mapping.PersistentClass;
 import org.hibernate.service.ServiceRegistry;
 import org.hibernate.tool.hbm2ddl.SchemaExport;
@@ -56,7 +56,6 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -73,6 +72,7 @@ public class DDLGenerator {
         SchemaExport export = new SchemaExport();
         export.setDelimiter(";");
         export.setFormat(true);
+        export.setHaltOnError(true);
         export.setOutputFile(profile.getOutputFile());
         Metadata metadata = new SchemaExportHelper(profile.getPersistenceUnitName()).createSchemaExportMetadata();
         DdlPatchHelper.initDialect(profile, metadata);
@@ -91,17 +91,15 @@ public class DDLGenerator {
 
         public Metadata createSchemaExportMetadata() {
 
-            try {
-                Optional<ParsedPersistenceXmlDescriptor> persistenceDescriptor = PersistenceXmlParser.locatePersistenceUnits(Collections.emptyMap())
-                        .stream().filter(p -> persistenceUnitName.equals(p.getName()))
-                        .findFirst();
-                if (persistenceDescriptor.isPresent()) {
-                    return Bootstrap.getEntityManagerFactoryBuilder(persistenceDescriptor.get(), Collections.emptyMap()).metadata();
-                }
-            } catch (Exception ignored) {
-                LOG.warn("unable to get genuine JPA metadata, need to recreate from java entity classes only");
+            PersistenceXmlParser parser = PersistenceXmlParser.create(Collections.emptyMap());
+            PersistenceUnitDescriptor descriptor = parser.parse(
+                    parser.getClassLoaderService().locateResources("META-INF/persistence.xml"))
+                    .get(persistenceUnitName);
+            if (descriptor != null) {
+                return Bootstrap.getEntityManagerFactoryBuilder(descriptor, Collections.emptyMap()).metadata();
             }
 
+            LOG.warn("persistence unit {} not found in persistence.xml; recreating metadata from entity classes only", persistenceUnitName);
             EntityManagerFactory entityManagerFactory = Persistence.createEntityManagerFactory(persistenceUnitName);
             ServiceRegistry serviceRegistry =
                 new StandardServiceRegistryBuilder()

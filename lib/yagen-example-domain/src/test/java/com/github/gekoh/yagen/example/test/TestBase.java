@@ -17,6 +17,7 @@ import jakarta.persistence.Persistence;
 import org.junit.After;
 import org.junit.Before;
 
+import java.util.Collections;
 import java.util.Map;
 
 /**
@@ -33,12 +34,16 @@ public abstract class TestBase {
     public EntityManagerFactory getEntityManagerFactory() {
         if (emf == null) {
             setupDatabase();
-            emf = Persistence.createEntityManagerFactory(getPersistenceUnitName(), null);
+            emf = Persistence.createEntityManagerFactory(getPersistenceUnitName(), getPersistenceProperties());
         }
         return emf;
     }
 
     protected abstract String getPersistenceUnitName();
+
+    protected Map<String, ?> getPersistenceProperties() {
+        return Collections.emptyMap();
+    }
 
     @Before
     public void setup() {

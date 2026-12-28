@@ -13,9 +13,12 @@ import net.bytebuddy.implementation.InvocationHandlerAdapter;
 import net.bytebuddy.matcher.ElementMatchers;
 import org.hibernate.HibernateException;
 import org.hibernate.boot.Metadata;
+import org.hibernate.cfg.AvailableSettings;
+import org.hibernate.dialect.DatabaseVersion;
 import org.hibernate.dialect.Dialect;
 import org.hibernate.engine.jdbc.dialect.internal.DialectFactoryImpl;
 import org.hibernate.engine.jdbc.dialect.spi.DialectFactory;
+import org.hibernate.engine.jdbc.dialect.spi.DialectResolutionInfo;
 import org.hibernate.engine.jdbc.dialect.spi.DialectResolutionInfoSource;
 import org.hibernate.service.spi.ServiceRegistryAwareService;
 import org.hibernate.service.spi.ServiceRegistryImplementor;
@@ -46,9 +49,26 @@ public class YagenDialectFactory implements DialectFactory, ServiceRegistryAware
                     .make()
                     .load(dialect.getClass().getClassLoader());
             try {
-                return dialectProxyType.getLoaded().getConstructor().newInstance();
+                Class<? extends Dialect> proxyClass = dialectProxyType.getLoaded();
+                if (!(configValues.get(AvailableSettings.DIALECT) instanceof Dialect) && resolutionInfoSource != null) {
+                    try {
+                        return proxyClass.getConstructor(DialectResolutionInfo.class)
+                                .newInstance(resolutionInfoSource.getDialectResolutionInfo());
+                    } catch (NoSuchMethodException ignored) {
+                        // Some dialects only expose a database-version or no-argument constructor.
+                    }
+                }
+                try {
+                    return proxyClass.getConstructor(DatabaseVersion.class).newInstance(dialect.getVersion());
+                } catch (NoSuchMethodException ignored) {
+                    Dialect proxy = proxyClass.getConstructor().newInstance();
+                    if (!proxy.getVersion().isSame(dialect.getVersion())) {
+                        throw new HibernateException("Cannot preserve database version for dialect " + dialect.getClass().getName());
+                    }
+                    return proxy;
+                }
             } catch (Exception e) {
-                throw new RuntimeException(e);
+                throw new HibernateException("Unable to create yaGen dialect for " + dialect.getClass().getName(), e);
             }
         } else {
             return dialect;

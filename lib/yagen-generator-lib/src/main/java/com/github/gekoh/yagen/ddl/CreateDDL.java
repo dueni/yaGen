@@ -140,12 +140,75 @@ public class CreateDDL {
     private static final String HSQLDB_JSON_COLUMN_TYPE = "clob";
     // column definition is "<name> <type> ..." following the opening bracket or a comma
     private static final Pattern HSQLDB_JSON_COLUMN_TYPE_PATTERN = Pattern.compile("(?i)([(,]\\s*[^\\s,()]+\\s+)jsonb?\\b");
-    private static final Pattern COL_PATTERN = Pattern.compile("([\\(|\\s]?)(" + REGEX_COLNAME + ")([\\s]((varchar(2)?\\([^\\)]+\\))|(number\\([^\\)]+\\))|(numeric\\([^\\)]+\\))|(timestamp(\\s*\\([0-9]+\\))?( with(out)? time zone)?)|(date)|([cb]lob)|(text)|(char\\([^\\)]+\\))|(int((eger)|[0-9]*))|(smallint)|(bigint)|(bit)|(json(b)?)|(bool(ean)?)|(((double)|(float[0-9]?(\\s*\\([0-9]+\\))?))( precision)?)))([\\s]+default[\\s]*([^\\s]*))?(([\\s]+constraint[\\s]+([a-zA-Z]+[0-9a-zA-Z_]*))?([\\s]+not)?[\\s]+null)?" +
+    private static final String CHECK_EXPRESSION = "\\((?:'(?:''|[^'])*'|[^'()])*\\)";
+    private static final Pattern COL_PATTERN = Pattern.compile("([\\(|\\s]?)(" + REGEX_COLNAME + ")([\\s]((varchar(2)?\\([^\\)]+\\))|(number\\([^\\)]+\\))|(numeric\\([^\\)]+\\))|(timestamp(\\s*\\([0-9]+\\))?( with(out)? time zone)?)|(date)|([cb]lob)|(text)|(char\\([^\\)]+\\))|(int((eger)|[0-9]*))|(smallint)|(bigint)|(bit)|(json(b)?)|(bool(ean)?)|(?:binary_float|binary_double)|(((double)|(float[0-9]?(\\s*\\([0-9]+\\))?))( precision)?)))([\\s]+default[\\s]*([^\\s]*))?(([\\s]+constraint[\\s]+([a-zA-Z]+[0-9a-zA-Z_]*))?([\\s]+not)?[\\s]+null)?" +
             "(([\\s]+constraint[\\s]+([a-zA-Z]+[0-9a-zA-Z_]*))?[\\s]+unique)?" +
-            "(?<" + COL_PATTERN_IDX_CHECK + ">([\\s]+constraint[\\s]+(?<" + COL_PATTERN_IDX_CHECK_NAME + ">[a-zA-Z]+[0-9a-zA-Z_]*))?[\\s]+check[\\s]+\\(([^\\()]+\\([^\\)]+\\))*\\))?" +
+            "(?<" + COL_PATTERN_IDX_CHECK + ">([\\s]+constraint[\\s]+(?<" + COL_PATTERN_IDX_CHECK_NAME + ">[a-zA-Z]+[0-9a-zA-Z_]*))?[\\s]+check[\\s]*" + CHECK_EXPRESSION + ")?" +
             "[^\\(,]*(,|\\))");
 
     private static final Pattern UNIQUE_PATTERN = Pattern.compile("(,(([\\s]*constraint[\\s]+([a-zA-Z]+[0-9a-zA-Z_]*))?[\\s]*unique[\\s]*\\((" + REGEX_COLNAME + "([\\s]*,[\\s]*" + REGEX_COLNAME + ")*)\\)))");
+
+    private static Matcher columnMatcher(String sql) {
+        char[] masked = sql.toCharArray();
+        int depth = 0;
+        for (int i = 0; i < sql.length(); i++) {
+            char c = sql.charAt(i);
+            if (c == '\'' || c == '"') {
+                char quote = c;
+                while (++i < sql.length()) {
+                    c = sql.charAt(i);
+                    if (depth > 0 && (c == '(' || c == ')')) {
+                        masked[i] = ' ';
+                    }
+                    if (c == quote) {
+                        if (i + 1 < sql.length() && sql.charAt(i + 1) == quote) {
+                            i++;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            } else if (c == '-' && i + 1 < sql.length() && sql.charAt(i + 1) == '-') {
+                int start = i;
+                while (i < sql.length() && sql.charAt(i) != '\n') {
+                    i++;
+                }
+                if (depth > 0) {
+                    Arrays.fill(masked, start, i, ' ');
+                }
+            } else if (c == '/' && i + 1 < sql.length() && sql.charAt(i + 1) == '*') {
+                int start = i;
+                i += 2;
+                while (i + 1 < sql.length() && !(sql.charAt(i) == '*' && sql.charAt(i + 1) == '/')) {
+                    i++;
+                }
+                i = Math.min(i + 1, sql.length() - 1);
+                if (depth > 0) {
+                    Arrays.fill(masked, start, i + 1, ' ');
+                }
+            } else if (depth == 0 && sql.regionMatches(true, i, "check", 0, 5)
+                    && (i == 0 || !Character.isJavaIdentifierPart(sql.charAt(i - 1)))
+                    && (i + 5 == sql.length() || !Character.isJavaIdentifierPart(sql.charAt(i + 5)))) {
+                int next = i + 5;
+                while (next < sql.length() && Character.isWhitespace(sql.charAt(next))) {
+                    next++;
+                }
+                if (next < sql.length() && sql.charAt(next) == '(') {
+                    depth = 1;
+                    i = next;
+                }
+            } else if (depth > 0 && c == '(') {
+                depth++;
+                masked[i] = ' ';
+            } else if (depth > 0 && c == ')') {
+                if (--depth > 0) {
+                    masked[i] = ' ';
+                }
+            }
+        }
+        // Keep offsets unchanged so constraint edits still use the original SQL.
+        return COL_PATTERN.matcher(new String(masked));
+    }
     private static final int UNIQUE_PATTERN_IDX_UNIQUE_FULL = 2;
     private static final int UNIQUE_PATTERN_IDX_UNIQUE_NAME = 4;
     private static final int UNIQUE_PATTERN_IDX_UNIQUE_COLS = 5;
@@ -395,7 +458,7 @@ public class CreateDDL {
 
             Map columns = new HashMap();
 
-            Matcher colMatcher = COL_PATTERN.matcher(matcher.group(TBL_PATTERN_IDX_TBL_DEF));
+            Matcher colMatcher = columnMatcher(matcher.group(TBL_PATTERN_IDX_TBL_DEF));
 
             int idx=0;
             while ((colMatcher.find(idx))) {
@@ -703,7 +766,7 @@ public class CreateDDL {
     private Set<String> getBlobColumns(String sqlCreate) {
         Set<String> blobCols = new HashSet<String>();
 
-        Matcher matcher = COL_PATTERN.matcher(sqlCreate);
+        Matcher matcher = columnMatcher(sqlCreate);
         int idx = 0;
         while (matcher.find(idx)) {
 
@@ -1149,7 +1212,7 @@ public class CreateDDL {
             return sqlCreate;
         }
 
-        Matcher matcher = COL_PATTERN.matcher(sqlCreate);
+        Matcher matcher = columnMatcher(sqlCreate);
         int idx = 0;
 
         StringBuilder sb = new StringBuilder();
@@ -1245,7 +1308,7 @@ public class CreateDDL {
         }
 
         StringBuilder b = new StringBuilder();
-        Matcher matcher = COL_PATTERN.matcher(sqlCreate);
+        Matcher matcher = columnMatcher(sqlCreate);
         int idx = 0;
 
         while (matcher.find(idx)) {
@@ -1360,7 +1423,7 @@ public class CreateDDL {
     private Map<String, String> findNumericColumnDefinitions(String sqlCreate) {
         Map<String, String> numColumnDef = new HashMap<String, String>();
 
-        Matcher colMatcher = COL_PATTERN.matcher(sqlCreate);
+        Matcher colMatcher = columnMatcher(sqlCreate);
         int idx = 0;
 
         while (colMatcher.find(idx)) {
@@ -1377,7 +1440,7 @@ public class CreateDDL {
     private Map<String, String> findTimestampColumnDefinitions(String sqlCreate) {
         Map<String, String> colDef = new HashMap<String, String>();
 
-        Matcher colMatcher = COL_PATTERN.matcher(sqlCreate);
+        Matcher colMatcher = columnMatcher(sqlCreate);
         int idx = 0;
 
         while (colMatcher.find(idx)) {
@@ -1570,7 +1633,7 @@ public class CreateDDL {
             return true;
         }
 
-        Iterator<UniqueKey> uniqueKeyIterator = table.getUniqueKeyIterator();
+        Iterator<UniqueKey> uniqueKeyIterator = table.getUniqueKeys().values().iterator();
         while (uniqueKeyIterator.hasNext()) {
             UniqueKey uk = uniqueKeyIterator.next();
             if (uk.getColumnSpan() == 1 && uk.containsColumn(column)) {
@@ -1644,7 +1707,7 @@ public class CreateDDL {
 
         StringBuilder b = new StringBuilder();
         StringBuilder enumConstraints = new StringBuilder();
-        Matcher matcher = COL_PATTERN.matcher(sqlCreate);
+        Matcher matcher = columnMatcher(sqlCreate);
         int idx = 0;
 
         while (matcher.find(idx)) {
@@ -1966,7 +2029,7 @@ public class CreateDDL {
         if (matcher.matches()) {
             sql.append(sqlCreate.substring(0, matcher.start(TBL_PATTERN_IDX_TBLNAME))).append(i18nTblName);
             
-            Matcher colMatcher = COL_PATTERN.matcher(sqlCreate);
+            Matcher colMatcher = columnMatcher(sqlCreate);
             
             int idx = sqlCreate.indexOf('(', matcher.end(TBL_PATTERN_IDX_TBLNAME)) + 1;
             sql.append(sqlCreate.substring(matcher.end(TBL_PATTERN_IDX_TBLNAME), idx));
@@ -2362,7 +2425,7 @@ public class CreateDDL {
             sql.append(sqlCreateString.substring(restIdx));
         }
 
-        Matcher uniqueColMatcher = COL_PATTERN.matcher(sql.toString());
+        Matcher uniqueColMatcher = columnMatcher(sql.toString());
         int colIdx = 0;
         while (uniqueColMatcher.find(colIdx)) {
             String colName = TableConfig.getIdentifierForReference(uniqueColMatcher.group(COL_PATTERN_IDX_COLNAME));
@@ -2370,7 +2433,7 @@ public class CreateDDL {
             if (uniqueColMatcher.group(COL_PATTERN_IDX_UNIQUE) != null) {
                 sql.delete(uniqueColMatcher.start(COL_PATTERN_IDX_UNIQUE), uniqueColMatcher.end(COL_PATTERN_IDX_UNIQUE));
                 colIdx = uniqueColMatcher.start();
-                uniqueColMatcher = COL_PATTERN.matcher(sql.toString());
+                uniqueColMatcher = columnMatcher(sql.toString());
             }
 //                remove not null constraints
             else if (!colName.equals(HIST_OPERATION_COLUMN_NAME) &&
@@ -2378,19 +2441,19 @@ public class CreateDDL {
                     uniqueColMatcher.group(COL_PATTERN_IDX_NOT) != null) {
                 sql.delete(uniqueColMatcher.start(COL_PATTERN_IDX_NOTNULL), uniqueColMatcher.end(COL_PATTERN_IDX_NOTNULL));
                 colIdx = uniqueColMatcher.start();
-                uniqueColMatcher = COL_PATTERN.matcher(sql.toString());
+                uniqueColMatcher = columnMatcher(sql.toString());
             }
 //                remove check constraints
             else if (uniqueColMatcher.group(COL_PATTERN_IDX_CHECK) != null) {
                 sql.delete(uniqueColMatcher.start(COL_PATTERN_IDX_CHECK), uniqueColMatcher.end(COL_PATTERN_IDX_CHECK));
                 colIdx = uniqueColMatcher.start();
-                uniqueColMatcher = COL_PATTERN.matcher(sql.toString());
+                uniqueColMatcher = columnMatcher(sql.toString());
             }
             else if (colName.equals(histColName)) {
                 String addCol = ", " + HIST_INVALID_TIMESTAMP_COLUMN_NAME + " " + uniqueColMatcher.group(COL_PATTERN_IDX_TYPE);
                 sql.insert(uniqueColMatcher.end()-1, addCol);
                 colIdx = uniqueColMatcher.end() + addCol.length();
-                uniqueColMatcher = COL_PATTERN.matcher(sql.toString());
+                uniqueColMatcher = columnMatcher(sql.toString());
             }
             else {
                 colIdx = uniqueColMatcher.end();

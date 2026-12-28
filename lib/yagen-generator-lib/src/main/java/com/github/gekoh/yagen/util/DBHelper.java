@@ -20,8 +20,11 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.NoResultException;
 import org.hibernate.Session;
 import org.hibernate.boot.Metadata;
-import org.hibernate.boot.registry.internal.StandardServiceRegistryImpl;
 import org.hibernate.dialect.Dialect;
+import org.hibernate.dialect.HSQLDialect;
+import org.hibernate.dialect.OracleDialect;
+import org.hibernate.dialect.PostgreSQLDialect;
+import org.hibernate.engine.config.spi.ConfigurationService;
 import org.hibernate.engine.jdbc.Size;
 import org.hibernate.internal.SessionFactoryImpl;
 import org.hibernate.jdbc.ReturningWork;
@@ -29,7 +32,6 @@ import org.hibernate.jdbc.Work;
 import org.hibernate.service.ServiceRegistry;
 import org.hibernate.type.descriptor.sql.spi.DdlTypeRegistry;
 
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.sql.CallableStatement;
 import java.sql.Connection;
@@ -64,16 +66,6 @@ public class DBHelper {
     public static final String PROPERTY_AUDIT_USERCOL_LEN = "yagen.generator.audit.user.maxlen";
 
     public static final String PROPERTY_POSTGRES_USE_UUID_OSSP_EXTENSION = "yagen.generator.postgres.extension.uuid-ossp";
-
-    private static Field FIELD_CONFIGURATION_VALUES;
-    static {
-        try {
-            FIELD_CONFIGURATION_VALUES = StandardServiceRegistryImpl.class.getDeclaredField("configurationValues");
-            FIELD_CONFIGURATION_VALUES.setAccessible(true);
-        } catch (NoSuchFieldException e) {
-            LOG.error("unable to get field via reflection", e);
-        }
-    }
 
     public static String createUUID() {
         return UUID.randomUUID().toString().replaceAll("-", "").toUpperCase(); // replace "-" 36 -> 32 char
@@ -352,6 +344,11 @@ public class DBHelper {
     }
 
     private static boolean dialectMatches(Dialect dialect, String subStr) {
+        if (dialect instanceof OracleDialect || dialect instanceof HSQLDialect || dialect instanceof PostgreSQLDialect) {
+            return ("oracle".equals(subStr) && dialect instanceof OracleDialect)
+                    || ("hsql".equals(subStr) && dialect instanceof HSQLDialect)
+                    || ("postgres".equals(subStr) && dialect instanceof PostgreSQLDialect);
+        }
         String driverClassName = getDriverClassName(dialect);
         return driverClassName != null ? driverClassName.toLowerCase().contains(subStr) : dialect.getClass().getName().toLowerCase().contains(subStr);
     }
@@ -429,16 +426,13 @@ public class DBHelper {
     }
 
 
-    public static Map getConfigurationValues(Metadata metadata) {
+    public static Map<String, Object> getConfigurationValues(Metadata metadata) {
         ServiceRegistry serviceRegistry = metadata.getDatabase().getServiceRegistry();
-        try {
-            if (serviceRegistry instanceof StandardServiceRegistryImpl && FIELD_CONFIGURATION_VALUES != null) {
-                return (Map) FIELD_CONFIGURATION_VALUES.get(serviceRegistry);
-            }
-        } catch (Exception ignore) {
+        ConfigurationService configurationService = serviceRegistry.getService(ConfigurationService.class);
+        if (configurationService == null) {
+            throw new IllegalStateException("Hibernate ConfigurationService is unavailable");
         }
-        LOG.warn("cannot get configuration values");
-        return null;
+        return configurationService.getSettings();
     }
 
     public static String getTimestampDdlTypeDeclaration(Dialect dialect) {
